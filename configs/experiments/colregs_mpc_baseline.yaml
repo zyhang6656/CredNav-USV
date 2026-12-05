@@ -77,6 +77,8 @@ colregs_mpc:
   emergency_radius: 8.0
   head_on_course_deg: 14.3239448783
   optimizer_maxiter: 100
+  solver_expand: true
+  prebuild_active_counts: [0, 1, 2, 3]
   reference_speed: 0.8
   q_contour: 0.1
   q_lag: 0.001

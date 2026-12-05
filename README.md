@@ -1,39 +1,67 @@
-# CWVL-CoReCBF
+# CredNav-USV
 
-Core research code for credibility-aware value learning and safety-constrained unmanned surface vessel navigation under perception uncertainty.
+Simulation code, maps and trained policies for *Credibility-Aware Learning and Control for Safe USV Navigation under Perception Uncertainty*.
 
-<p align="center">
-  <img src="docs/assets/cwvl_usv_navigation_demo.gif" alt="Representative CWVL-CoReCBF navigation animation" width="720">
-</p>
+![CWVL, CWVL with CBF-VO and CWVL with CoReCBF-QP on the same ten-target encounter](docs/assets/ten-target.gif)
 
-The animation shows a representative dynamic multi-vessel navigation example, including online motion, collision avoidance, and goal-directed behavior.
+Ten moving target ships share the same encounter geometry and perception mismatch across the three panels. CWVL and CWVL with CBF-VO collide at 9.0 and 9.8 seconds. CWVL with CoReCBF-QP reaches the goal at 27.0 seconds.
 
-## Overview
+## Installation and case replay
 
-This repository accompanies the paper *Credibility-Aware Learning and Control for Safe USV Navigation under Perception Uncertainty*. It contains the core implementations of CWVL, CoReCBF-QP, the COLREGs-aware execution components, the evaluated learning baselines, and the COLREGs-MPCC controller.
+Run the following commands from this directory using Python 3.13. The training configurations use CUDA-enabled PyTorch. Evaluation runs on CPU.
 
-## Repository Structure
+```shell
+python -m pip install -r requirements.txt
+python benchmark.py cache --counts 10 --maps 8
+python benchmark.py test --counts 10 --maps 8 --arm base
+python benchmark.py test --counts 10 --maps 8 --arm cbf_vo
+python benchmark.py test --counts 10 --maps 8 --arm corecbf
+python case_figures.py
+```
 
-| Path | Description |
+The first four experiment commands generate and replay the case with CWVL seed 3. The plotting command uses the archived case trajectories, control constraints and margins in `case/` to regenerate figures 7–10 and the animation.
+
+## Maps and training
+
+| Directory | Contents |
 |---|---|
-| `simple_boat/` | USV environment, dynamics, perception models, learning components, safety controllers, and map generators. |
-| `scripts/` | Map, cache, training, and evaluation entry points. |
-| `configs/` | Representative experiment and evaluation configurations. |
-| `docs/` | Public project documentation, result summaries, and the animation asset. |
-| `tests/` | Core implementation and workflow tests. |
+| `data/train/` | 4,000 maps with 3–6 target ships |
+| `data/validation/` | 800 independent maps for checkpoint selection |
+| `data/test/` | 800 maps shared by the six methods |
+| `data/generalization/` | 800 maps with 7–10 targets, including `obs10/map_008.npz` |
+| `templates/` | Source templates organized by the same four splits |
+| `configs/training/` | CWVL, Hetero-PPO and MSE-PPO configurations |
+| `configs/experiments/` | DRL-VO, Lag-U and COLREGs-MPCC parameters |
+| `models/<method>/seedN/` | Published checkpoint and associated artifacts |
 
-Documentation is maintained in the `docs/` folder.
+Cache generation writes under `cache/<split>/`. To rebuild just the ten-target example, run `python training.py maps --map-prefix data/generalization/obs10/map_008.npz`.
 
-## Code Entry Points
+The release contains 4,000 training maps, 800 validation maps, 800 test maps with 3–6 targets and 800 generalization maps with 7–10 targets. Map checksums are in `maps.csv`. To rebuild maps from templates, run `python training.py maps`. The generator writes to `regenerated/`. The option `--map-prefix` restricts generation to matching paths in `map_generation.csv`.
 
-- Map construction: `scripts/generate_final_maps.py` and `scripts/generate_obs7_10_maps.py`
-- Replay-cache construction: `scripts/precompute_kf_cache.py`
-- Five-seed training: `scripts/run_ppo_family_multiseed.py` and `scripts/run_drl_vo_lag_u_multiseed.py`
-- Unified policy evaluation: `scripts/eval_transfer.py`
-- COLREGs-MPCC evaluation: `scripts/eval_colregs_mpc_baseline.py`
+```shell
+python training.py cache --workers 4
+python training.py train --method cwvl --seed 0
+python training.py select --method cwvl --seed 0
+```
 
-Selected result summaries are available under `docs/output/`.
+The cache command precomputes the binned mismatch candidates and strictly reads them back for training and validation. Repeat training and selection for seeds 0 through 4 and methods `drl_vo`, `lag_u`, `ppo` (MSE-PPO), `hetero_ppo` and `cwvl`. The PPO methods select the highest strict validation success rate at 3.0, 3.5, 4.0, 4.5 or 5.0 million steps, breaking ties in favor of the earliest checkpoint. DRL-VO uses its final 5-million-step checkpoint and Lag-U its final 1-million-step checkpoint. Selection exports to `trained_models/`. Pass `--models trained_models` to evaluate those models.
 
-## License
+## Full evaluation
 
-This project is released under the MIT License. See `LICENSE`.
+The following PowerShell commands evaluate all five seeds of each learning method and the deterministic COLREGs-MPCC controller on the same 800 test maps. The cache stores each map's filter replay and mismatch settings. The episode seed is the map index within its target count.
+
+```powershell
+python benchmark.py cache --counts 3 4 5 6 7 8 9 10
+foreach ($method in 'drl_vo','lag_u','ppo','hetero_ppo','cwvl') {
+    foreach ($seed in 0..4) {
+        python benchmark.py test --method $method --seed $seed --output outputs/main
+    }
+}
+python benchmark.py test --method colregs_mpcc --output outputs/main
+foreach ($arm in 'base','cbf_vo','corecbf') {
+    python benchmark.py test --method cwvl --seed 3 --arm $arm --counts 7 8 9 10 --output outputs/generalization
+}
+```
+
+Each run writes a CSV containing per-map outcomes, minimum separation, path length and COLREGs event counts. Use separate output directories for different map subsets. Success requires goal arrival and at least 2 m true separation throughout the episode. The 25 released models, normalization files and PPO validation logs are indexed by method and seed in [the model manifest](models/manifest.json). See [manuscript results](RESULTS.md) for the published comparison.
+

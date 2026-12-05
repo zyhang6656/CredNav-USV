@@ -27,30 +27,19 @@ from scripts.training_io import (
     _torch_load,
     resolve_sources,
 )
-from scripts.train_obs3 import build_env_kwargs
+from scripts.train_dqn_vo_baseline import make_baseline_environment
 from simple_boat.envs.lag_u_baseline import (
+    CudaLagUUpdates,
     LagUAgent,
     LagUReplayBuffer,
     TrustFreeObservationWrapper,
     transition_cost,
 )
-from simple_boat.envs.usv_env_minimal import USVEnvMinimal
 
 
-def env_config_for_lag_u(
-    config: dict[str, Any],
-    kf_cache_dir: str,
-    *,
-    online_exact: bool = False,
-) -> dict[str, Any]:
-    resolved = copy.deepcopy(config)
-    resolved["env"] = dict(resolved.get("env", {}), use_filter=True)
-    if online_exact:
-        resolved["env"]["filter_execution_mode"] = "online_exact"
-    resolved["cache"] = {"kf_cache_dir": str(kf_cache_dir), "kf_cache_mode": "read_strict"}
-    resolved["civo"] = {"enabled": False, "shield_enabled": False}
-    resolved["rc_colregs"] = {"enabled": False, "reward_weight": 0.0}
-    return resolved
+
+
+from simple_boat.envs.experiment_config import env_config_for_lag_u
 
 
 def validate_training_config(config: dict[str, Any], *, source_count: int) -> None:
@@ -78,9 +67,8 @@ def validate_training_config(config: dict[str, Any], *, source_count: int) -> No
 
 
 def _make_env(config: dict[str, Any], source: dict[str, Any], seed: int) -> TrustFreeObservationWrapper:
-    kwargs = build_env_kwargs(env_config_for_lag_u(config, source["kf_cache_dir"]), source["scenario_dir"])
-    kwargs["grid_map"] = np.zeros((32, 32), dtype=np.uint8)
-    env = TrustFreeObservationWrapper(USVEnvMinimal(**kwargs))
+    resolved = env_config_for_lag_u(config, source["kf_cache_dir"])
+    env = TrustFreeObservationWrapper(make_baseline_environment(resolved, source["scenario_dir"]))
     env.reset(seed=int(seed))
     return env
 
@@ -287,6 +275,10 @@ def train(
             _restore_rng_state(checkpoint_data["rng"])
             print(f"[RESUME_FULL] {resume} at step {initial_step}", flush=True)
 
+        updater = agent
+        if device.type == "cuda" and config.get("environment_version") == "nonuniform_training_v1":
+            updater = CudaLagUUpdates(agent)
+            print("[TRAIN] CUDA graph updates enabled", flush=True)
         checkpoint_freq = int(cfg.get("checkpoint_freq_steps", 500_000))
         state_freq = int(cfg.get("state_checkpoint_freq_steps", checkpoint_freq))
         log_freq = int(cfg.get("log_freq_steps", 10_000))
@@ -352,9 +344,10 @@ def train(
                 episode_costs[env_index] += cost
                 if replay.size >= learning_starts:
                     latest_diagnostics.update(
-                        agent.update(
+                        updater.update(
                             replay.sample(batch_size, device=device),
                             environment_step=transition_step,
+                            diagnostics_due=(log_freq > 0 and (vector_step + n_envs) % log_freq == 0),
                         )
                     )
                 if done:

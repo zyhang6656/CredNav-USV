@@ -22,17 +22,7 @@ from gymnasium import spaces
 import math
 
 from simple_boat.envs.dynamics import prop_thrust, update_usv_full_model
-from simple_boat.envs.corecbf_lie import (
-    CredibleGeometryDomainError,
-    aggregate_colregs_duty,
-    colregs_duty,
-    colregs_reference_control,
-    corecbf_terms,
-    credibility_aware_corecbf_terms,
-    credible_covariance,
-    credible_geometry_scale,
-    solve_corecbf_qp,
-)
+from simple_boat.safety.colregs import aggregate_colregs_duty, colregs_duty, credible_covariance
 from simple_boat.envs.relaxed_vo_cbf import (
     RelaxedVOCBFDomainError,
     RelaxedVOCBFNoVerifiedAction,
@@ -395,7 +385,8 @@ class USVEnvMinimal(gymnasium.Env):
         civo_shield_enabled: bool = False,
         civo_shield_distance: float = 10.0,
         civo_shield_tcpa_horizon: float = 12.0,
-        civo_shield_method: str = "corecbf",
+        civo_shield_method: str = "none",
+        corecbf_config: Optional[dict] = None,
         civo_shield_gate_mode: str = "distance_tcpa",
         vo_cbf_alpha_vo: float = 10.0,
         vo_cbf_alpha_c: float = 10.0,
@@ -588,13 +579,16 @@ class USVEnvMinimal(gymnasium.Env):
         self.civo_shield_method = str(civo_shield_method)
         if self.civo_shield_method not in {
             "corecbf",
+            "none",
             "relaxed_vo_cbf",
             "cbf_vo",
         }:
             raise ValueError(
-                "civo_shield_method must be 'corecbf', 'relaxed_vo_cbf', "
+                "civo_shield_method must be 'corecbf', 'none', 'relaxed_vo_cbf', "
                 "or 'cbf_vo'"
             )
+        if self.civo_shield_enabled and self.civo_shield_method == "none":
+            raise ValueError("Select a shield method when enabling the safety filter.")
         self.civo_shield_gate_mode = str(civo_shield_gate_mode)
         if self.civo_shield_gate_mode not in {
             "native",
@@ -765,8 +759,6 @@ class USVEnvMinimal(gymnasium.Env):
         self.colregs_beta_by_id: dict[int, float] = {}
         self._last_colregs_aggregate_duty = 0.0
         self._last_colregs_reference_control = np.zeros(2, dtype=float)
-        self._colregs_ep_required = 0
-        self._colregs_ep_compliant = 0
         self._colregs_ep_active = 0
 
         # ---- Observation space ----
@@ -816,6 +808,11 @@ class USVEnvMinimal(gymnasium.Env):
             "n_max": 103.930864274, "n_min": -101.736665504,
             "u_max": 10.0, "v_max": 5.0, "r_max": 3.0,
         }
+
+        self._corecbf = None
+        if self.civo_shield_enabled and self.civo_shield_method == "corecbf":
+            from simple_boat.safety.corecbf.env_adapter import CoreCBFEnvAdapter
+            self._corecbf = CoreCBFEnvAdapter(self, corecbf_config)
 
         # ---- State cache ----
         self.ship_state = np.zeros(6, dtype=np.float32)
@@ -983,6 +980,9 @@ class USVEnvMinimal(gymnasium.Env):
         }
 
     def _prepare_safety_inputs(self) -> None:
+        if self._corecbf is not None:
+            self._corecbf.prepare()
+            return
         started = time.perf_counter_ns()
         self._refresh_civo_cones()
         self._update_colregs_signal()
@@ -1174,8 +1174,6 @@ class USVEnvMinimal(gymnasium.Env):
         self.colregs_beta_by_id = {}
         self._last_colregs_aggregate_duty = 0.0
         self._last_colregs_reference_control = np.zeros(2, dtype=float)
-        self._colregs_ep_required = 0
-        self._colregs_ep_compliant = 0
         self._colregs_ep_active = 0
         self.trust_computer.reset()
         self.noise_injector.reset_stats()
@@ -1207,6 +1205,9 @@ class USVEnvMinimal(gymnasium.Env):
         self.pre_distance_to_target = distance_to_goal(self.ship_state, self.goal)
         self._ep_min_dcpa = float("inf")
         self._ep_min_actual_dist = float("inf")
+
+        if self._corecbf is not None:
+            self._corecbf.reset()
 
         # Initial obstacle estimates
         if self.use_dyn_replay and self.dyn_traj is not None and self.dyn_obs_num > 0:
@@ -1286,15 +1287,22 @@ class USVEnvMinimal(gymnasium.Env):
         else:
             n_port = np.clip(n_common + n_diff, n_min, n_max)
             n_stbd = np.clip(n_common - n_diff, n_min, n_max)
-        n_port, n_stbd, tau_u_cmd_raw, tau_r_cmd_raw, tau_u_rate_limit_active = (
-            self._apply_tau_u_rate_limit(float(n_port), float(n_stbd))
-        )
-        n_port, n_stbd = self._apply_propeller_slew(n_port, n_stbd)
+        if self._corecbf is not None:
+            tau_u_cmd_raw, tau_r_cmd_raw = self._corecbf.pending["control"]
+            tau_u_rate_limit_active = False
+            self._last_n_port_cmd, self._last_n_stbd_cmd = n_port, n_stbd
+        else:
+            n_port, n_stbd, tau_u_cmd_raw, tau_r_cmd_raw, tau_u_rate_limit_active = (
+                self._apply_tau_u_rate_limit(float(n_port), float(n_stbd))
+            )
+            n_port, n_stbd = self._apply_propeller_slew(n_port, n_stbd)
         last_tau_u_cmd = float(self._last_tau_u_cmd)
         thrust_port = float(prop_thrust(n_port, float(self.usv_params["k_pos"]), float(self.usv_params["k_neg"])))
         thrust_stbd = float(prop_thrust(n_stbd, float(self.usv_params["k_pos"]), float(self.usv_params["k_neg"])))
         tau_u_cmd = float(thrust_port + thrust_stbd)
         tau_r_cmd = float(float(self.usv_params["y_pontoon"]) * (thrust_port - thrust_stbd))
+        if self._corecbf is not None and self._corecbf.config.independent_inputs:
+            tau_u_cmd, tau_r_cmd = map(float, self._corecbf.pending['control'])
         dot_tau_u_cmd = float((tau_u_cmd - last_tau_u_cmd) / max(float(self.dt), 1e-9))
         self._last_tau_u_cmd = tau_u_cmd
         self._last_actuator_mapping_ns = (
@@ -1308,9 +1316,12 @@ class USVEnvMinimal(gymnasium.Env):
         )
 
         # Physics
-        self.ship_state = update_usv_full_model(
-            self.ship_state, n_port, n_stbd, self.dt, self.usv_params,
-        )
+        if self._corecbf is not None:
+            self._corecbf.apply_state()
+        else:
+            self.ship_state = update_usv_full_model(
+                self.ship_state, n_port, n_stbd, self.dt, self.usv_params,
+            )
         self.ship_state[2] = normalize_angle_0_to_2pi(self.ship_state[2])
 
         x_new, y_new, psi_new, u_new, v_new, r_new = self.ship_state
@@ -1330,6 +1341,8 @@ class USVEnvMinimal(gymnasium.Env):
                 )
 
         self._prepare_safety_inputs()
+        if self._corecbf is not None:
+            info["corecbf"]["jump_after"] = self._corecbf.jump
         self.path.append((x_new, y_new))
 
         # ================================================================
@@ -1421,8 +1434,6 @@ class USVEnvMinimal(gymnasium.Env):
         reward += r_colregs
         info.update(colregs_pre)
         info["r_colregs"] = float(r_colregs)
-        self._colregs_ep_required += int(colregs_pre["colregs_required_count"])
-        self._colregs_ep_compliant += int(colregs_pre["colregs_compliant_count"])
         self._colregs_ep_active += int(colregs_pre["colregs_active_count"])
 
         civo_metrics = self._collect_civo_metrics(float(u_new), float(v_new))
@@ -1582,14 +1593,7 @@ class USVEnvMinimal(gymnasium.Env):
             info["credible_geometry_fallback_ep_obstacle_steps"] = int(
                 self._credible_geometry_fallback_obstacle_steps
             )
-            info["colregs_ep_required"] = int(self._colregs_ep_required)
-            info["colregs_ep_compliant"] = int(self._colregs_ep_compliant)
             info["colregs_ep_active"] = int(self._colregs_ep_active)
-            info["colregs_ep_compliance"] = float(
-                self._colregs_ep_compliant / self._colregs_ep_required
-                if self._colregs_ep_required
-                else 1.0
-            )
 
         # Rendering
         if self.render_mode and self.current_step % self.render_freq == 0:
@@ -2477,20 +2481,17 @@ class USVEnvMinimal(gymnasium.Env):
         return max(0.0, self.rc_colregs_required_starboard - starboard_cmd)
 
     def _collect_colregs_metrics(self, raw_yaw: float) -> dict[str, float | int | bool]:
-        self._update_colregs_signal()
+        if self._corecbf is None:
+            self._update_colregs_signal()
         active = [v for v in self.colregs_phi_by_id.values() if float(v) > 0.0]
         required = [v for v in active if float(v) >= 0.05]
         violation = self._colregs_turn_violation(raw_yaw) if required else 0.0
-        compliant = len(required) if violation <= 1e-9 else 0
         return {
             "rc_colregs_enabled": bool(self.rc_colregs_enabled),
             "colregs_active_count": int(len(active)),
-            "colregs_required_count": int(len(required)),
-            "colregs_compliant_count": int(compliant),
             "colregs_phi_sum": float(np.sum(active)) if active else 0.0,
             "colregs_phi_bar": float(self._last_colregs_aggregate_duty),
             "colregs_violation": float(violation * len(required)),
-            "colregs_compliance": float(compliant / len(required) if required else 1.0),
         }
 
     def _civo_active(self) -> bool:
@@ -2676,12 +2677,7 @@ class USVEnvMinimal(gymnasium.Env):
 
     def _civo_shield_obstacle_ids(self) -> tuple[int, ...]:
         obs_ids = tuple(sorted(int(obs_id) for obs_id in self.obstacle_estimates))
-        use_gate = (
-            self.civo_shield_method == "corecbf"
-            if self.civo_shield_gate_mode == "native"
-            else self.civo_shield_gate_mode == "distance_tcpa"
-        )
-        if not use_gate:
+        if self.civo_shield_gate_mode != "distance_tcpa":
             return obs_ids
         return tuple(
             obs_id
@@ -2943,147 +2939,6 @@ class USVEnvMinimal(gymnasium.Env):
         next_est["vx"] = float(c * vel_w[0] - s * vel_w[1])
         next_est["vy"] = float(s * vel_w[0] + c * vel_w[1])
         return next_est
-
-    def _civo_corecbf_terms(self, obs_id: int) -> dict:
-        est = self.obstacle_estimates.get(obs_id)
-        if not est:
-            raise RuntimeError(f"missing obstacle estimate {obs_id}")
-        target_position, target_position_next = self._target_world_prediction(est)
-        target_velocity = (target_position_next - target_position) / float(self.dt)
-        kwargs = dict(
-            ship_state=self.ship_state,
-            target_position=target_position,
-            target_velocity=target_velocity,
-            safety_distance=self.corecbf_safety_distance,
-            surge_accel=self.corecbf_surge_accel,
-            turn_accel=self.corecbf_turn_accel,
-            turn_direction=self.corecbf_turn_direction,
-            usv_params=self.usv_params,
-        )
-        if self.corecbf_variant == "deterministic":
-            return corecbf_terms(**kwargs)
-
-        p_credible = self._credible_covariance_for_obstacle(obs_id)
-        try:
-            geometry = credible_geometry_scale(
-                relative_position=target_position - np.asarray(self.ship_state[:2], dtype=float),
-                position_covariance=p_credible[:2, :2],
-                safety_distance=self.corecbf_safety_distance,
-                confidence_scale=self._civo_sigma_scale,
-            )
-        except CredibleGeometryDomainError as exc:
-            terms = corecbf_terms(**kwargs)
-            terms.update(
-                {
-                    "credible_geometry_fallback": True,
-                    "credible_geometry_fallback_reason": str(exc),
-                }
-            )
-            return terms
-        terms = credibility_aware_corecbf_terms(
-            **kwargs,
-            geometry_scale=geometry["lambda"],
-        )
-        terms.update(
-            {
-                "credible_alpha": geometry["alpha"],
-                "credible_d_min": geometry["d_min"],
-                "credible_e_parallel": geometry["e_parallel"],
-                "credible_e_perp": geometry["e_perp"],
-                "credible_geometry_fallback": False,
-                "credible_geometry_fallback_reason": "",
-            }
-        )
-        return terms
-
-    def _corecbf_reference_control(self, action: np.ndarray) -> np.ndarray:
-        nominal_action = np.clip(np.asarray(action, dtype=float).reshape(-1)[:2], -1.0, 1.0)
-        nominal_control = self._action_to_control(nominal_action)
-        if self.corecbf_variant == "credibility_colregs":
-            self._update_colregs_signal()
-            nominal_control = colregs_reference_control(
-                nominal_control=nominal_control,
-                aggregate_duty=self._last_colregs_aggregate_duty,
-                turn_accel=self.corecbf_turn_accel,
-                yaw_control_gain=1.0 / float(self.usv_params["m33"]),
-                reference_scale=self.corecbf_colregs_reference_scale,
-            )
-        self._last_colregs_reference_control = np.asarray(nominal_control, dtype=float).copy()
-        return self._last_colregs_reference_control.copy()
-
-    def _credible_colregs_action(self, policy_action: np.ndarray) -> np.ndarray:
-        reference_control = self._corecbf_reference_control(policy_action)
-        thrusts = np.clip(
-            self._control_to_thrusts(reference_control),
-            self._thrust_min(),
-            self._thrust_max(),
-        )
-        n_port, n_stbd = self._thrusts_to_prop_speeds(thrusts)
-        self._last_civo_prop_override = (n_port, n_stbd)
-        return self._prop_speeds_to_action(n_port, n_stbd)
-
-    def _unconstrained_reference_action(
-        self,
-        policy_action: np.ndarray,
-        policy_props: np.ndarray,
-    ) -> np.ndarray:
-        if self.corecbf_variant != "credibility_colregs":
-            return policy_action
-        candidate = self._credible_colregs_action(policy_action)
-        applied_props = np.asarray(self._last_civo_prop_override, dtype=float)
-        physical_delta = float(np.linalg.norm(applied_props - policy_props))
-        self._last_civo_shield_changed = bool(physical_delta > 1e-8)
-        self._last_civo_shield_delta = (
-            float(np.linalg.norm(candidate - policy_action))
-            if self._last_civo_shield_changed
-            else 0.0
-        )
-        return candidate.astype(np.float32)
-
-    def _solve_civo_corecbf_qp(self, action: np.ndarray, obs_ids) -> dict:
-        obs_ids = tuple(sorted(int(obs_id) for obs_id in obs_ids))
-        if not obs_ids:
-            raise ValueError("CoReCBF QP requires at least one obstacle")
-        nominal_control = self._corecbf_reference_control(action)
-        terms = [self._civo_corecbf_terms(obs_id) for obs_id in obs_ids]
-        fallbacks = [
-            (obs_id, str(item.get("credible_geometry_fallback_reason", "")))
-            for obs_id, item in zip(obs_ids, terms)
-            if bool(item.get("credible_geometry_fallback", False))
-        ]
-        solved = solve_corecbf_qp(
-            nominal_control=nominal_control,
-            h=np.array([item["H"] for item in terms]),
-            lf_h=np.array([item["LfH"] for item in terms]),
-            lg_h=np.vstack([item["LgH"] for item in terms]),
-            cbf_gain=self.corecbf_gain,
-            y_p=abs(float(self.usv_params["y_pontoon"])),
-            thrust_lower=self._thrust_min(),
-            thrust_upper=self._thrust_max(),
-            weights=np.array([self.corecbf_tau_u_weight, self.corecbf_tau_r_weight]),
-            slack_weight=self.corecbf_slack_weight,
-            eps_abs=self.corecbf_osqp_eps_abs,
-            eps_rel=self.corecbf_osqp_eps_rel,
-            max_iter=self.corecbf_osqp_max_iter,
-            polishing=self.corecbf_osqp_polishing,
-            separable_slack=self.corecbf_separable_slack_enabled,
-        )
-        self._last_credible_geometry_fallback_ids = tuple(item[0] for item in fallbacks)
-        self._last_credible_geometry_fallback_reasons = tuple(item[1] for item in fallbacks)
-        if fallbacks:
-            self._credible_geometry_fallback_steps += 1
-            self._credible_geometry_fallback_obstacle_steps += len(fallbacks)
-        h_values = np.array([item["H"] for item in terms])
-        worst_index = int(np.argmin(h_values))
-        self._last_civo_constraint_count = len(obs_ids)
-        self._last_civo_obstacle_id = obs_ids[worst_index]
-        self._last_civo_h = float(h_values[worst_index])
-        self._last_civo_residual = float(np.min(solved["residuals"]))
-        self._last_civo_slack = float(solved["slack"])
-        self._last_civo_qp_status = str(solved["status"])
-        self._last_civo_qp_solver = str(solved["solver"])
-        self._last_civo_qp_iter = int(solved["iterations"])
-        return solved
 
     def _solve_civo_relaxed_vo_cbf_qp(
         self, action: np.ndarray
@@ -3660,6 +3515,8 @@ class USVEnvMinimal(gymnasium.Env):
         return candidate.astype(np.float32)
 
     def _shield_action_civo(self, action: np.ndarray) -> np.ndarray:
+        if self._corecbf is not None:
+            return self._corecbf.shield(action)
         started = time.perf_counter_ns()
         policy_action = np.clip(
             np.asarray(action, dtype=np.float32).reshape(-1)[:2], -1.0, 1.0
@@ -3684,56 +3541,11 @@ class USVEnvMinimal(gymnasium.Env):
             if not self.civo_shield_enabled:
                 self._last_civo_qp_status = "shield disabled"
                 return policy_action
-            if self.civo_shield_method in {
-                "relaxed_vo_cbf",
-                "cbf_vo",
-            }:
-                return self._shield_action_relaxed_vo_cbf(
-                    policy_action,
-                    policy_props,
-                )
-            if not self.civo_cones:
-                self._last_civo_qp_status = "no active cones"
-                return self._unconstrained_reference_action(policy_action, policy_props)
-            selected_ids = set(self._civo_shield_obstacle_ids())
-            gated_cones = {
-                obs_id: vo
-                for obs_id, vo in self.civo_cones.items()
-                if obs_id in selected_ids
-            }
-            if not gated_cones:
-                self._last_civo_qp_status = "no gated cones"
-                return self._unconstrained_reference_action(policy_action, policy_props)
-            solved = self._solve_civo_corecbf_qp(
-                policy_action, gated_cones
-            )
-            thrusts = np.asarray(solved["thrusts"], dtype=float)
-            n_port, n_stbd = self._thrusts_to_prop_speeds(thrusts)
-            candidate = self._prop_speeds_to_action(n_port, n_stbd)
-            self._last_civo_prop_override = (n_port, n_stbd)
-            self._last_civo_qp_success = True
-            physical_delta = float(
-                np.linalg.norm(np.array([n_port, n_stbd]) - policy_props)
-            )
-            self._last_civo_shield_changed = bool(physical_delta > 1e-8)
-            self._last_civo_shield_delta = (
-                float(np.linalg.norm(candidate - policy_action))
-                if self._last_civo_shield_changed
-                else 0.0
-            )
-            return candidate.astype(np.float32)
+            return self._shield_action_relaxed_vo_cbf(policy_action, policy_props)
         except SafetyFilterRuntimeError:
             raise
         except Exception as exc:
-            label = (
-                "CoReCBF"
-                if self.civo_shield_method == "corecbf"
-                else (
-                    "CBF-VO"
-                    if self.civo_shield_method == "cbf_vo"
-                    else "Direct Relaxed VO-CBF"
-                )
-            )
+            label = "CBF-VO" if self.civo_shield_method == "cbf_vo" else "Direct Relaxed VO-CBF"
             reason = f"{type(exc).__name__}: {exc}"
             self._last_civo_qp_status = f"filter exception: {reason}"
             self._last_civo_mechanism["vo_cbf_failure_reason"] = reason

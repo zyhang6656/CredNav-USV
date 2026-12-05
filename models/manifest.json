@@ -1,0 +1,212 @@
+[
+  {
+    "method": "ppo",
+    "seed": "0",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "64b21f61b82276a0ba49bc7e694385b5b21c0cd102db2f94c5fd38e89972bb8e",
+    "vecnormalize.pkl": "28b1c952ab2ee109b84c1dd2f604fda299d56d759f2c859640ac2239c505af89",
+    "validation.csv": "0f6926521d5e6ad0a68b19913407c1acdf38ce41360d3b811001680a8511e599"
+  },
+  {
+    "method": "ppo",
+    "seed": "1",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "d7abc581d8231326d544a49d88525413c19c959c75515b951a26b57a5b1e79ef",
+    "vecnormalize.pkl": "d821b60ac386e0cf406a6d2bd9d3e4c2d0ea018cea293d199c0635a891907dd3",
+    "validation.csv": "f7f482a5108a42d12651b2baccae21a48a3cc715cd7c5fd6c27206903b20a701"
+  },
+  {
+    "method": "ppo",
+    "seed": "2",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "ab48f6360fa7fbddadb6b1629ede3cd53f12d7416256fbc7f008eb1c797a4366",
+    "vecnormalize.pkl": "d7555d67534a07e8d1c17dd698efc636420360f82a2a157a9cfa3cb73f260b44",
+    "validation.csv": "84d03e030708b9eadc789a96e1228a7a343ec88ccf72e80fb177d06843ae8656"
+  },
+  {
+    "method": "ppo",
+    "seed": "3",
+    "step": 4500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "a0566691c446ead3183cebc8583f563c0f2cd6eaa484abee55fd81b79aa713f9",
+    "vecnormalize.pkl": "c2bcd016ae6a236f87b44303589d1ef7f4a0497c79b29b0e4db98313f4a33de3",
+    "validation.csv": "5ac807f9805eac861ef39168382aa1578e8ea9179ee92ed043710539258d8478"
+  },
+  {
+    "method": "ppo",
+    "seed": "4",
+    "step": 3500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "6a0ebd6373855f48c779450f96b908704e49d5761f81f0df51d9b49008e1d228",
+    "vecnormalize.pkl": "66a1a541298d65ec716424dcc2a53d0684562f50e86f66f6be864cdea3823f3a",
+    "validation.csv": "cfd278e9f329d965256f74c2f800e46349e6e7cbc05ebbe72561cafbeffb61da"
+  },
+  {
+    "method": "hetero_ppo",
+    "seed": "0",
+    "step": 4500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "fbb5223a8a2f9f2464298b2d5c829f586d4eb2637a06276a13a906ed1badf3b5",
+    "vecnormalize.pkl": "dd090b3b58c864c85ff0feeb5e96f96c405223bf68141b3fe1087eeed248358e",
+    "validation.csv": "04f50ee3c76255b7e3334441635bdac13950c31066b1cdc44e22f6e06b9e4d1a"
+  },
+  {
+    "method": "hetero_ppo",
+    "seed": "1",
+    "step": 3000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "27250166d9180e4af5ad89c9301b83dd9af7b5e506fcb293bab6f6958e6584d5",
+    "vecnormalize.pkl": "c1dec52cf7029343ae9c41b970c8a7a8264993109fd1263b193e502650ecd575",
+    "validation.csv": "ccd56762f36d3c7a091af7af78dc3ef76dcc359cd54ea3400f2e14e7e9610642"
+  },
+  {
+    "method": "hetero_ppo",
+    "seed": "2",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "dd0e98a13279b955a7e9dd7f23ef5ffb26d56f160752f4b4ca795d5536bf64f5",
+    "vecnormalize.pkl": "623a8f9f0a6ceca9f280e4888774ee850360492373fddac1041e882c8ad8bdc9",
+    "validation.csv": "6c2ad49662ed476bf0d5ea57154deee328498e50f7b0547a0b0924dda44abd7c"
+  },
+  {
+    "method": "hetero_ppo",
+    "seed": "3",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "fa1e0722d500cd384168f99f71739552c85f9627beeaee81931c692f6c8f24cd",
+    "vecnormalize.pkl": "c51e8030ea18e3ed1e3becbe358e1ccd10eda7f76caedaf2e1e89f22a1b010cf",
+    "validation.csv": "f9d4dfa9fa19aa2bfc449809c7fb4933ed4772db369d2c48e6f5644414df55c1"
+  },
+  {
+    "method": "hetero_ppo",
+    "seed": "4",
+    "step": 4500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "c0fa85ce060e2cc87939aa9ed6228ce591297d968b1e2d1e2782a1ce16a5dd0d",
+    "vecnormalize.pkl": "33ab5129fdcf88510f23b7a3b6b702fb8b324b167cc046f3c8dc84b0d9006266",
+    "validation.csv": "c26ff56653ce04bdecf5ad1a45db4bafe61c8796091c74a701af41469d189e61"
+  },
+  {
+    "method": "cwvl",
+    "seed": "0",
+    "step": 4500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "41f893c9033221128870ae84b5962d9eb93f0023ed42c9922f4e43e8dd5a39c6",
+    "vecnormalize.pkl": "54b9313b22e5e63716e53848052b43d9066cef0af193e881fc6a2591e473dfd4",
+    "validation.csv": "50b18e35d897852f702d80050864200573831ee8b44c0c3409415cfb3772c0e3"
+  },
+  {
+    "method": "cwvl",
+    "seed": "1",
+    "step": 3000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "b8c13e770558a9c13226a005bfa2bb0c76cd86af53b502f645ec38b1150ab213",
+    "vecnormalize.pkl": "ace6b4e3007aaa7090393d2f1b67c3261c7cbb48f0ea8608ecf72cc4f7010fa5",
+    "validation.csv": "0f3c8c56d714cf3fc009839eb3faf3a2d3f6243766cb0ed98a238482bfbf5e83"
+  },
+  {
+    "method": "cwvl",
+    "seed": "2",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "e11f5bb76f1d1f3b1c2e7113ee913e1293b8dc8ce334eb70a35d086916788b4f",
+    "vecnormalize.pkl": "d0fd00488aaea79a0ddcea08cded10e986f9ff265983bb4e0b3c47cd80635502",
+    "validation.csv": "5f812e48bc91736314b57d8b988f0a2fafa35a01cad08c1b614efb2094fb4797"
+  },
+  {
+    "method": "cwvl",
+    "seed": "3",
+    "step": 5000000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "499a641fbeda8192433230ca29cd6ad0f4ad3c9d359e0e01110c889afb7f6f7a",
+    "vecnormalize.pkl": "83e8fef7a89011fb03ae8099a8a868447f5750cf02deb0ec4798248e3828d483",
+    "validation.csv": "0d435106e9d26cad211379599417448e20f1830b5afce46f14d4580e6d94ca4d"
+  },
+  {
+    "method": "cwvl",
+    "seed": "4",
+    "step": 3500000,
+    "selection": "late_validation_best_3m_5m",
+    "policy.zip": "54c59cf748f6d880776606157b397a393673003555b7ee2096c20241a4dd5768",
+    "vecnormalize.pkl": "10799c5399e5c77b7c5c807e9a1f38567596cd543b226c040b9544cbbc60c3c5",
+    "validation.csv": "1f969b492ab55c245d83f7bc9f5f1fbace314043e16e493e02500aede67bef3e"
+  },
+  {
+    "method": "drl_vo",
+    "seed": 0,
+    "step": 5000000,
+    "selection": "final",
+    "policy.zip": "fe90aa9c29f41195f659100d434e153a4762d6a8ea4c99c1e3487ea9bb38a99d",
+    "vecnormalize.pkl": "023c8e7c3536a029fe1a84efcc154ecde19f9c6b8a9845a93cd527f6127f46b8"
+  },
+  {
+    "method": "drl_vo",
+    "seed": 1,
+    "step": 5000000,
+    "selection": "final",
+    "policy.zip": "0576b74f3021ef6f0a3a261e14228828a76eae6c331d332fbb8dfb56fec569f8",
+    "vecnormalize.pkl": "f51e42427cb022b32cf5520afe72696daa816821febb2165c61a6aa03fb8941a"
+  },
+  {
+    "method": "drl_vo",
+    "seed": 2,
+    "step": 5000000,
+    "selection": "final",
+    "policy.zip": "898ada0c55f2d3d21cc5fed0573ee57eb8c1f68b4a940dee8321ac032e853a99",
+    "vecnormalize.pkl": "d49078ea52d29c34295fa937665df7412566f85a7f51f95360b58d8edd2d8224"
+  },
+  {
+    "method": "drl_vo",
+    "seed": 3,
+    "step": 5000000,
+    "selection": "final",
+    "policy.zip": "4394ddc30e437249529d7992886d521c80db6497913e668d4ce6a24ecf603d4c",
+    "vecnormalize.pkl": "8a1a8ec0840284f15b2169f94763f39e48aa55f356354524ccc2ef16dbfa39f3"
+  },
+  {
+    "method": "drl_vo",
+    "seed": 4,
+    "step": 5000000,
+    "selection": "final",
+    "policy.zip": "ee108a25fc438f24c1ae82b2349d0b9db1e615a2cb5fe9356a80de3ccc25791b",
+    "vecnormalize.pkl": "3c9d0c93b7ce9a48bbbe5af3a649cb009ff8fde7bc395f7bf893888f2138486a"
+  },
+  {
+    "method": "lag_u",
+    "seed": 0,
+    "step": 1000000,
+    "selection": "final",
+    "policy.pt": "8e04f1abb2ffc4aeb4ce9560c01d74d4d9036607fb70d8704fa82306425d52f4"
+  },
+  {
+    "method": "lag_u",
+    "seed": 1,
+    "step": 1000000,
+    "selection": "final",
+    "policy.pt": "4246b1322d5a312c17509f177a9d9fceff0e9a47346998f8c8160ea52dbe9513"
+  },
+  {
+    "method": "lag_u",
+    "seed": 2,
+    "step": 1000000,
+    "selection": "final",
+    "policy.pt": "4992db7b073176525435baac9305f3fea632ec5128494d2732d292fb18ecb05a"
+  },
+  {
+    "method": "lag_u",
+    "seed": 3,
+    "step": 1000000,
+    "selection": "final",
+    "policy.pt": "547dbe7d22d3ea3d0991d7ae1be9a9314078a67046cc63513931d9d12761007b"
+  },
+  {
+    "method": "lag_u",
+    "seed": 4,
+    "step": 1000000,
+    "selection": "final",
+    "policy.pt": "fdc00d7af376d86cb3368ec5ecc64f208807c62338d8ba8a450bfeb6f3ed5f24"
+  }
+]

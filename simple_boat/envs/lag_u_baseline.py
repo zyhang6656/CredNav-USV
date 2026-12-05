@@ -149,8 +149,8 @@ class RewardCriticEnsemble(nn.Module):
         return torch.stack([item[0] for item in outputs]), torch.stack([item[1] for item in outputs])
 
     def policy_values(self, obs: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        q1, _ = self(obs, action)
-        return q1
+        features = torch.cat((obs.float(), action.float()), dim=-1)
+        return torch.stack([member.q1(features) for member in self.members])
 
 
 class CostCritic(nn.Module):
@@ -431,6 +431,7 @@ class LagUAgent:
         *,
         environment_step: int,
         exploratory: bool | None = None,
+        diagnostics_due: bool = True,
     ) -> dict[str, float | bool]:
         batch = batch.to(self.device)
         with torch.no_grad():
@@ -471,11 +472,10 @@ class LagUAgent:
         self.cost_optimizer.step()
 
         self.gradient_steps += 1
-        diagnostics: dict[str, float | bool] = {
-            "reward_critic_loss": float(reward_loss.detach().item()),
-            "cost_critic_loss": float(cost_loss.detach().item()),
-            "actor_updated": False,
-        }
+        diagnostics: dict[str, float | bool] = {}
+        if diagnostics_due:
+            diagnostics.update(reward_critic_loss=reward_loss.detach().item(),
+                               cost_critic_loss=cost_loss.detach().item(), actor_updated=False)
         if self.gradient_steps % self.policy_delay != 0:
             return diagnostics
 
@@ -516,6 +516,8 @@ class LagUAgent:
         self._soft_update(self.actor, self.target_actor)
         self._soft_update(self.reward_critic, self.target_reward_critic)
         self._soft_update(self.cost_critic, self.target_cost_critic)
+        if not diagnostics_due:
+            return diagnostics
         diagnostic_mean, diagnostic_variance = ensemble_statistics(member_values.detach())
         diagnostic_std = stable_standard_deviation(diagnostic_variance)
         diagnostics.update(
@@ -536,5 +538,48 @@ class LagUAgent:
 
     @torch.no_grad()
     def _soft_update(self, source: nn.Module, target: nn.Module) -> None:
-        for source_parameter, target_parameter in zip(source.parameters(), target.parameters()):
-            target_parameter.mul_(1.0 - self.tau).add_(source_parameter, alpha=self.tau)
+        targets = list(target.parameters())
+        torch._foreach_mul_(targets, 1.0 - self.tau)
+        torch._foreach_add_(targets, list(source.parameters()), alpha=self.tau)
+
+
+class CudaLagUUpdates:
+    """Replay the same fixed-shape update kernels; keep exploration and delay on the host."""
+
+    def __init__(self, agent: LagUAgent):
+        self.agent = agent
+        self.graphs = {}
+        self.batch = None
+        self.warmup_until = agent.gradient_steps + agent.policy_delay
+        # Apply after restoring any checkpoint, including older eager-Adam state.
+        for optimizer in (agent.actor_optimizer, agent.cost_optimizer,
+                          agent.reward_optimizer, agent.lagrange_optimizer):
+            for group in optimizer.param_groups:
+                group.update(capturable=True, fused=True, foreach=False)
+
+    def update(self, batch, *, environment_step, diagnostics_due):
+        agent = self.agent
+        actor_due = (agent.gradient_steps + 1) % agent.policy_delay == 0
+        exploratory = None
+        if actor_due:
+            exploratory = random.random() < exploration_probability(
+                environment_step, tc=agent.exploration_tc, minimum=agent.exploration_minimum)
+        if agent.gradient_steps < self.warmup_until or diagnostics_due:
+            return agent.update(batch, environment_step=environment_step,
+                                exploratory=exploratory, diagnostics_due=diagnostics_due)
+        if self.batch is None:
+            self.batch = ReplayBatch(*(torch.empty_like(t) for t in vars(batch).values()))
+        for dest, src in zip(vars(self.batch).values(), vars(batch).values()):
+            dest.copy_(src)
+        # None, True and False encode critic-only, exploratory and constrained updates.
+        if exploratory not in self.graphs:
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                agent.update(self.batch, environment_step=environment_step,
+                             exploratory=exploratory, diagnostics_due=False)
+            self.graphs[exploratory] = graph
+            # Capture advances the Python counter. The first replay executes its kernels.
+        else:
+            agent.gradient_steps += 1
+        self.graphs[exploratory].replay()
+        return {}

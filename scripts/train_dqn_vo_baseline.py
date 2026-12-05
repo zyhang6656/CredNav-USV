@@ -14,7 +14,7 @@ import yaml
 from stable_baselines3 import DQN
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecNormalize
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -23,6 +23,10 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.train_obs3 import SaveCheckpointCallback, build_env_kwargs
 from simple_boat.envs.dqn_vo_baseline import DQNVOObservationRewardWrapper
 from simple_boat.envs.usv_env_minimal import USVEnvMinimal
+
+
+from simple_boat.envs.experiment_config import env_config_for_dqn_vo
+from scripts.training_io import resolve_sources
 
 
 def algorithm_signature(config: dict[str, Any]) -> dict[str, Any]:
@@ -195,51 +199,31 @@ class SaveResumeBundleCallback(BaseCallback):
             self._pending = False
 
 
-def resolve_sources(config: dict, key: str) -> list[dict]:
-    sources: list[dict] = []
-    for item in config["data"][key]:
-        scenario_dir = pathlib.Path(item["scenario_dir"])
-        files = sorted(scenario_dir.glob("*.npz"))
-        if not files:
-            raise FileNotFoundError(f"missing scenarios: {scenario_dir}")
-        sources.append(
-            {
-                "label": str(item["label"]),
-                "scenario_dir": scenario_dir,
-                "kf_cache_dir": str(item["kf_cache_dir"]),
-                "file_count": len(files),
-            },
-        )
-    return sources
 
 
 def resolve_train_sources(config: dict) -> list[dict]:
     return resolve_sources(config, "train_sources")
 
 
-def env_config_for_dqn_vo(
-    config: dict,
-    kf_cache_dir: str,
-    *,
-    online_exact: bool = False,
-) -> dict:
-    cfg = dict(config)
-    env_cfg = dict(cfg.get("env", {}))
-    env_cfg["use_filter"] = True
-    if online_exact:
-        env_cfg["filter_execution_mode"] = "online_exact"
-    cfg["env"] = env_cfg
-    cfg["cache"] = {"kf_cache_dir": str(kf_cache_dir), "kf_cache_mode": "read_strict"}
-    cfg["civo"] = {"enabled": False, "shield_enabled": False}
-    cfg["rc_colregs"] = {"enabled": False, "reward_weight": 0.0}
-    return cfg
+
+
+def make_baseline_environment(config: dict, scenario_dir):
+    if config.get("environment_version") == "nonuniform_training_v1":
+        from simple_boat.nonuniform.training.environment import USVEnvTraining
+        from simple_boat.nonuniform.training.train import build_env_kwargs as training_kwargs
+
+        kwargs = training_kwargs(config, scenario_dir)
+        env_class = USVEnvTraining
+    else:
+        kwargs = build_env_kwargs(config, scenario_dir)
+        env_class = USVEnvMinimal
+    return env_class(grid_map=np.zeros((32, 32), dtype=np.uint8), **kwargs)
 
 
 def make_env(config: dict, source: dict, seed: int):
     def _init():
-        kwargs = build_env_kwargs(env_config_for_dqn_vo(config, source["kf_cache_dir"]), source["scenario_dir"])
-        kwargs["grid_map"] = np.zeros((32, 32), dtype=np.uint8)
-        env = USVEnvMinimal(**kwargs)
+        resolved = env_config_for_dqn_vo(config, source["kf_cache_dir"])
+        env = make_baseline_environment(resolved, source["scenario_dir"])
         env = DQNVOObservationRewardWrapper(
             env,
             fixed_surge=float(config["dqn_vo"]["fixed_surge"]),
@@ -287,7 +271,9 @@ def main() -> int:
         if tuple(tuple(item) for item in resume_state["source_signature"]) != source_signature_value:
             raise ValueError("resume DRL-VO training sources do not match current sources")
 
-    raw_env = DummyVecEnv([make_env(config, source, seed + i) for i, source in enumerate(sources)])
+    factories = [make_env(config, source, seed + i) for i, source in enumerate(sources)]
+    parallel_sampling = config.get("environment_version") == "nonuniform_training_v1" and len(factories) > 1
+    raw_env = SubprocVecEnv(factories, start_method="spawn") if parallel_sampling else DummyVecEnv(factories)
     if resume_state is None:
         env = VecNormalize(
             raw_env,
@@ -369,6 +355,7 @@ def main() -> int:
                 "config": str(config_path),
                 "mix_mode": str(config["data"].get("train_mix_mode", "parallel_equal_obs_count_sources")),
                 "n_envs": n_envs,
+                "sampling_backend": type(raw_env).__name__,
                 "train_sources": [
                     {
                         "label": source["label"],

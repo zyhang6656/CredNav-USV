@@ -29,7 +29,7 @@ def build_generation_jobs(
     for obstacles, date in ((7, "20260726"), (8, "20260726"), (9, "20260727"), (10, "20260727")):
         module = (
             "simple_boat.map_generator."
-            f"generate_evaluation_obs{obstacles}"
+            f"Generate_training_obs{obstacles}_standard_paired_t1024"
         )
         output_dir = (
             REPO_ROOT

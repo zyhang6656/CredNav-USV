@@ -234,7 +234,32 @@ class InnovationConsistencyTrust:
         return nu, S
 
 
-class OracleTrust:
+class RiskActiveTrust:
+    def get_global_trust(
+        self,
+        obstacle_estimates: dict[int, dict],
+        u_own: float,
+        v_own: float,
+    ) -> float:
+        """Aggregate per-target trust: min over risk-active, else 1.0."""
+        risk_active_trusts: list[float] = []
+        for obs_id, est in obstacle_estimates.items():
+            dx = float(est.get("dx", 0.0))
+            dy = float(est.get("dy", 0.0))
+            vx_obs = float(est.get("vx", 0.0))
+            vy_obs = float(est.get("vy", 0.0))
+            if _is_risk_active(
+                dx, dy, vx_obs, vy_obs, u_own, v_own,
+                self.risk_distance_threshold, self.tcpa_horizon,
+            ):
+                t_i = float(est.get("trust", self.t_max))
+                risk_active_trusts.append(t_i)
+        if not risk_active_trusts:
+            return self.t_max
+        return float(np.clip(min(risk_active_trusts), self.t_min, self.t_max))
+
+
+class OracleTrust(RiskActiveTrust):
     """Oracle trust using true state (available in simulation only).
 
     Computes per-target trust from the discrepancy between filter-calculated
@@ -293,25 +318,3 @@ class OracleTrust:
         t_raw = 1.0 / (d + 1.0)
         return float(np.clip(t_raw, self.t_min, self.t_max))
 
-    def get_global_trust(
-        self,
-        obstacle_estimates: dict[int, dict],
-        u_own: float,
-        v_own: float,
-    ) -> float:
-        """Aggregate per-target oracle trust: min over risk-active, else 1.0."""
-        risk_active_trusts: list[float] = []
-        for obs_id, est in obstacle_estimates.items():
-            dx = float(est.get("dx", 0.0))
-            dy = float(est.get("dy", 0.0))
-            vx_obs = float(est.get("vx", 0.0))
-            vy_obs = float(est.get("vy", 0.0))
-            if _is_risk_active(
-                dx, dy, vx_obs, vy_obs, u_own, v_own,
-                self.risk_distance_threshold, self.tcpa_horizon,
-            ):
-                t_i = float(est.get("trust", self.t_max))
-                risk_active_trusts.append(t_i)
-        if not risk_active_trusts:
-            return self.t_max
-        return float(np.clip(min(risk_active_trusts), self.t_min, self.t_max))

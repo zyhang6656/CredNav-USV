@@ -38,6 +38,8 @@ class COLREGSMPCBaseline:
     ov_length: float = 2.0
     ov_width: float = 1.08
     geometry_margin_scale: float = 1.0
+    solver_expand: bool = True
+    prebuild_active_counts: tuple[int, ...] = ()
     _roles: dict[int, str] = field(default_factory=dict, init=False, repr=False)
     _last_actions: np.ndarray | None = field(default=None, init=False, repr=False)
     _last_pred_positions: np.ndarray | None = field(default=None, init=False, repr=False)
@@ -53,8 +55,27 @@ class COLREGSMPCBaseline:
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> "COLREGSMPCBaseline":
         cfg = dict(config.get("colregs_mpc", config.get("controller", {})))
-        allowed = {f.name for f in cls.__dataclass_fields__.values()}
+        allowed = {f.name for f in cls.__dataclass_fields__.values() if f.init}
         return cls(**{k: v for k, v in cfg.items() if k in allowed})
+
+    def __post_init__(self) -> None:
+        horizon = max(1, int(self.horizon_steps))
+        for count in self.prebuild_active_counts:
+            if type(count) is not int or count < 0:
+                raise ValueError("prebuild_active_counts must contain nonnegative integers")
+        for count in self.prebuild_active_counts:
+            self._casadi_solver(horizon * count)
+
+    def reset_episode(self) -> None:
+        self._roles.clear()
+        self._last_actions = None
+        self._last_pred_positions = None
+        self._last_s = None
+        self._last_dyn_step = -1
+        self._held_action = None
+        self._held_score = float("inf")
+        self._next_solve_time = 0.0
+        self._last_solver_status = "not_solved"
 
     def predict(self, env: Any) -> tuple[np.ndarray, dict[str, Any]]:
         role_items = self._update_roles(env)
@@ -121,14 +142,7 @@ class COLREGSMPCBaseline:
     def _update_roles(self, env: Any) -> list[dict[str, Any]]:
         dyn_step = int(getattr(env, "dyn_step", 0))
         if dyn_step == 0 and self._last_dyn_step > 0:
-            self._roles.clear()
-            self._last_actions = None
-            self._last_pred_positions = None
-            self._last_s = None
-            self._held_action = None
-            self._held_score = float("inf")
-            self._next_solve_time = 0.0
-            self._last_solver_status = "not_solved"
+            self.reset_episode()
         self._last_dyn_step = dyn_step
 
         ship = np.asarray(env.ship_state, dtype=float)
@@ -343,6 +357,7 @@ class COLREGSMPCBaseline:
             "ipopt",
             {"x": w, "f": cost, "g": ca.vertcat(*g), "p": p},
             {
+                "expand": self.solver_expand,
                 "print_time": False,
                 "ipopt.print_level": 0,
                 "ipopt.max_iter": max(1, int(self.optimizer_maxiter)),

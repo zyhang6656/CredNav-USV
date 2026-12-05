@@ -1,0 +1,8 @@
+{
+  "cwvl/best_model.zip": "d9c40282048aa291534807a9dce450247dca8e541f3c470975950332a2f10f0d",
+  "cwvl/vec_normalize_best.pkl": "0f0043e5870553e234ae4c00ed903c7b7acf5a4ce51ffdd3585d5036ade16855",
+  "hetero_ppo/best_model.zip": "7530e71ce7843ee25d24024ae3f11f6fde74c62c12b0afdcd4c486e89cc83d94",
+  "hetero_ppo/vec_normalize_best.pkl": "bc6b76420de12dfa38c36931370251ef8d9acb1d0c3244b471d3c7536de6e169",
+  "ppo/best_model.zip": "ef171987435acd131c9591f3eb498bbd7706ba25066519b71594ed7cc15f9f1c",
+  "ppo/vec_normalize_best.pkl": "c57a7be7340e614931ad2711a1e2f92453a5024fb9b465756d344afaf042b00f"
+}
