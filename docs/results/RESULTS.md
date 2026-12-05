@@ -14,3 +14,5 @@
 Across 200 ten-target maps the success rates were 69.5% for CWVL, 73.0% with CBF-VO and 85.5% with CoReCBF-QP.
 
 Target-count breakdown for the three execution configurations, including success and control latency: [safety_results.csv](safety_results.csv).
+
+[Main test results by training seed](test_results_by_seed.csv)

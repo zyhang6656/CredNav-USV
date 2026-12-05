@@ -34,7 +34,7 @@ def main():
     method, seed = args.method, args.seed
     if args.command == "maps":
         from simple_boat.nonuniform.generate_maps import generate_map
-        with Path("map_generation.csv").open(newline="") as stream:
+        with Path("data/map_generation.csv").open(newline="") as stream:
             entries = [r for r in csv.DictReader(stream) if r["map"].startswith(args.map_prefix)]
         if not entries:
             parser.error("No maps matched the prefix")
