@@ -1,0 +1,107 @@
+experiment_name: reference_ppo
+algo: ppo
+train_steps: 5000000
+data:
+  train_mix_mode: parallel_equal_obs_count_sources
+  train_sources:
+  - label: obs3
+    scenario_dir: data/train/obs3
+    kf_cache_dir: cache/train/obs3
+    kf_cache_mode: read_strict
+    expected_count: 1000
+  - label: obs4
+    scenario_dir: data/train/obs4
+    kf_cache_dir: cache/train/obs4
+    kf_cache_mode: read_strict
+    expected_count: 1000
+  - label: obs5
+    scenario_dir: data/train/obs5
+    kf_cache_dir: cache/train/obs5
+    kf_cache_mode: read_strict
+    expected_count: 1000
+  - label: obs6
+    scenario_dir: data/train/obs6
+    kf_cache_dir: cache/train/obs6
+    kf_cache_mode: read_strict
+    expected_count: 1000
+  eval_scenario_dir: data/validation
+  eval_expected_count: 800
+  manifest: data/manifest.json
+run:
+  run_root: runs/reference
+  run_tag: ppo_seed0
+env:
+  max_episode_steps: 512
+  dt: 0.1
+  init_goal_threshold: 1.0
+  init_collision_threshold: 1.6
+  use_filter: true
+  filter_execution_mode: precomputed
+noise:
+  nominal_position_std: 0.1
+  nominal_velocity_std: 0.03
+  burst_enabled: true
+  burst_episode_prob: 1.0
+  burst_duration_steps: 30
+  measurement_cov_scale: 100
+  measurement_delay_steps: 20
+  bias_enabled: false
+  bias_position_y: 0.0
+  bias_duration_steps: 0
+  start_mode: path_progress_binned_candidate
+  path_progress_arrival_steps: 230
+  path_progress_candidate_stride: 10
+  risk_distance_threshold: 10.0
+  tcpa_horizon: 12.0
+cache:
+  compact_cache: true
+  compressed: true
+  memory_budget_bytes: 134217728
+  kf_cache_dir: cache/validation
+  kf_cache_mode: read_strict
+trust:
+  mode: oracle_tmse
+  t_min: 0.05
+  t_max: 1.0
+  aggregate: min_over_risk_active
+  risk_distance_threshold: 10.0
+  tcpa_horizon: 12.0
+reward:
+  success_bonus: 200.0
+  collision_penalty: -300.0
+  timeout_penalty: -50.0
+  progress_weight: 30.0
+  cte_penalty_weight: 0.1
+  time_penalty: -0.01
+  near_risk_weight: 3.0
+ppo:
+  n_envs: 4
+  rollout_steps: 1024
+  batch_size: 2048
+  epochs: 4
+  learning_rate_initial: 0.0003
+  learning_rate_final: 5.0e-05
+  lr_schedule: linear_floor
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.15
+  entropy_coef: 0.02
+  vf_coef: 0.5
+  target_kl: 0.03
+  max_grad_norm: 0.5
+  device: cuda
+critic:
+  freeze_sigma: false
+eval:
+  eval_freq_steps: 500000
+  n_eval_episodes: 200
+features:
+  dim: 128
+civo:
+  enabled: false
+  shield_enabled: false
+rc_colregs:
+  enabled: true
+  reward_weight: 0
+colregs_training:
+  reward_weight: 3

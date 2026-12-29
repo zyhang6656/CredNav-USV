@@ -1,0 +1,9 @@
+{
+  "methods": [
+    "CWVL",
+    "CBF-VO",
+    "CoReCBF-QP"
+  ],
+  "map": "data/generalization/obs10/map_008.npz",
+  "map_sha256": "b149321c4626274778fb36bd78b452b92b6f4749303cd96f8d420ab49cb0f094"
+}
